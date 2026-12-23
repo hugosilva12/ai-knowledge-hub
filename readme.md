@@ -126,3 +126,16 @@ go run ./cmd/learn
 ```
 
 The full project plan is documented in [dev/SPEC.md](dev/SPEC.md).
+
+## Container images
+
+GitHub Actions runs the Go tests and frontend build on pushes and pull requests.
+It builds `backend` and `frontend` images for Linux AMD64 and ARM64. Pushes
+publish both to GitHub Container Registry with branch and commit tags; pushes
+to `master` also update `latest`. Pull requests build without publishing.
+
+The frontend image serves the app through Nginx and proxies API requests to
+`BACKEND_URL` (default: `http://backend:8081`). Run it on a Docker network where
+that backend hostname resolves, or set `BACKEND_URL` for your deployment. Set
+`AUTH_ALLOWED_ORIGINS` on the backend to the public frontend origin. The images
+are built and published by CI; this workflow does not deploy them.

@@ -102,3 +102,19 @@ on its next startup.
 
 - [Ollama embedding API](https://docs.ollama.com/api/embed)
 - [pgvector](https://github.com/pgvector/pgvector)
+
+## Image publishing
+
+`.github/workflows/images.yml` validates the backend and frontend, then builds
+both Docker images. On pushes, it publishes them to:
+
+- `ghcr.io/<owner>/ai-knowledge-hub/backend:<branch-or-sha>`
+- `ghcr.io/<owner>/ai-knowledge-hub/frontend:<branch-or-sha>`
+
+The workflow uses the repository `GITHUB_TOKEN` with `packages: write`; no
+registry password is required. Pull requests only build. Tags beginning with
+`v` also produce version tags, and `master` publishes `latest`.
+
+The frontend image expects `BACKEND_URL` to point to a reachable backend on
+its Docker network. The backend still requires PostgreSQL, Ollama and its
+runtime environment variables; no credentials are baked into either image.

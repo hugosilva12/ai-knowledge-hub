@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"ai-knowledge-hub/document"
+	"ai-knowledge-hub/internal/auth"
 	"ai-knowledge-hub/internal/llm"
 	"ai-knowledge-hub/internal/storage"
 )
@@ -23,10 +24,15 @@ const (
 type Server struct {
 	store     storage.Store
 	generator llm.Generator
+	ingester  DocumentIngester
 }
 
-func NewServer(store storage.Store, generator llm.Generator) *Server {
-	return &Server{store: store, generator: generator}
+type DocumentIngester interface {
+	IngestDocument(ctx context.Context, ownerID int64, title, content string) (document.Document, error)
+}
+
+func NewServer(store storage.Store, generator llm.Generator, ingester DocumentIngester) *Server {
+	return &Server{store: store, generator: generator, ingester: ingester}
 }
 
 func (s *Server) Handler() http.Handler {
@@ -70,7 +76,7 @@ func (s *Server) documentsHandler(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) listDocuments(w http.ResponseWriter, r *http.Request) {
-	documents, err := s.store.ListDocuments(r.Context())
+	documents, err := s.store.ListDocuments(r.Context(), auth.UserID(r.Context()))
 	if err != nil {
 		slog.Error("list documents", "error", err)
 		writeError(w, http.StatusInternalServerError, "internal server error")
@@ -90,7 +96,7 @@ func (s *Server) createDocument(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	doc, err := s.store.CreateDocument(r.Context(), input.Title, input.Content)
+	doc, err := s.ingester.IngestDocument(r.Context(), auth.UserID(r.Context()), input.Title, input.Content)
 	if err != nil {
 		if errors.Is(err, document.ErrEmptyTitle) || errors.Is(err, document.ErrEmptyContent) {
 			writeError(w, http.StatusBadRequest, err.Error())

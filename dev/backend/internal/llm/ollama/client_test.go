@@ -72,6 +72,42 @@ func TestGenerateReportsOllamaError(t *testing.T) {
 	}
 }
 
+func TestEmbed(t *testing.T) {
+	httpClient := &http.Client{Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
+		if r.URL.Path != "/api/embed" {
+			t.Fatalf("path = %q, want /api/embed", r.URL.Path)
+		}
+		var request struct {
+			Model    string   `json:"model"`
+			Input    []string `json:"input"`
+			Truncate bool     `json:"truncate"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&request); err != nil {
+			t.Fatalf("decode request: %v", err)
+		}
+		if request.Model != "embedding-model" || len(request.Input) != 2 || request.Truncate {
+			t.Fatalf("unexpected request: %#v", request)
+		}
+		return &http.Response{
+			StatusCode: http.StatusOK,
+			Header:     make(http.Header),
+			Body:       io.NopCloser(strings.NewReader(`{"embeddings":[[0.1,0.2],[0.3,0.4]]}`)),
+		}, nil
+	})}
+
+	client, err := New("http://ollama.test", "embedding-model", httpClient)
+	if err != nil {
+		t.Fatalf("New() error: %v", err)
+	}
+	embeddings, err := client.Embed(context.Background(), []string{"first", "second"})
+	if err != nil {
+		t.Fatalf("Embed() error: %v", err)
+	}
+	if len(embeddings) != 2 || len(embeddings[0]) != 2 {
+		t.Fatalf("embeddings = %#v", embeddings)
+	}
+}
+
 func TestNewValidatesConfiguration(t *testing.T) {
 	if _, err := New("not-a-url", "model", nil); err == nil {
 		t.Fatal("New() accepted an invalid URL")

@@ -12,6 +12,8 @@ import (
 	"testing"
 
 	"ai-knowledge-hub/document"
+	"ai-knowledge-hub/internal/auth"
+	"ai-knowledge-hub/internal/ingestion"
 	"ai-knowledge-hub/internal/llm"
 	"ai-knowledge-hub/internal/storage"
 )
@@ -27,8 +29,31 @@ func (g *fakeGenerator) Generate(_ context.Context, prompt string) (string, erro
 	return g.answer, g.err
 }
 
+type fakeEmbedder struct{}
+
+func (fakeEmbedder) Embed(_ context.Context, inputs []string) ([][]float32, error) {
+	embeddings := make([][]float32, len(inputs))
+	for i := range inputs {
+		embeddings[i] = []float32{float32(i), float32(len(inputs[i]))}
+	}
+	return embeddings, nil
+}
+
 func newTestHandler() http.Handler {
-	return NewServer(storage.NewMemoryStore(), &fakeGenerator{answer: "test answer"}).Handler()
+	return newTestHandlerWithGenerator(&fakeGenerator{answer: "test answer"})
+}
+
+func newTestHandlerWithGenerator(generator llm.Generator) http.Handler {
+	store := storage.NewMemoryStore()
+	chunker, err := ingestion.NewChunker(ingestion.DefaultChunkSize, ingestion.DefaultChunkOverlap)
+	if err != nil {
+		panic(err)
+	}
+	ingester := ingestion.NewService(store, fakeEmbedder{}, chunker)
+	handler := NewServer(store, generator, ingester).Handler()
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		handler.ServeHTTP(w, r.WithContext(auth.WithUserID(r.Context(), 1)))
+	})
 }
 
 func TestHealth(t *testing.T) {
@@ -135,7 +160,7 @@ func TestConcurrentDocumentCreationUsesUniqueIDs(t *testing.T) {
 
 func TestChat(t *testing.T) {
 	generator := &fakeGenerator{answer: "Go uses goroutines for concurrency."}
-	handler := NewServer(storage.NewMemoryStore(), generator).Handler()
+	handler := newTestHandlerWithGenerator(generator)
 	response := httptest.NewRecorder()
 	request := httptest.NewRequest(http.MethodPost, "/chat", strings.NewReader(`{"question":"How does Go handle concurrency?"}`))
 
@@ -168,7 +193,7 @@ func TestChatValidation(t *testing.T) {
 
 func TestChatReportsGeneratorFailure(t *testing.T) {
 	generator := &fakeGenerator{err: errors.New("Ollama is offline")}
-	handler := NewServer(storage.NewMemoryStore(), generator).Handler()
+	handler := newTestHandlerWithGenerator(generator)
 	response := httptest.NewRecorder()
 	handler.ServeHTTP(response, httptest.NewRequest(http.MethodPost, "/chat", strings.NewReader(`{"question":"What is Go?"}`)))
 
@@ -178,3 +203,4 @@ func TestChatReportsGeneratorFailure(t *testing.T) {
 }
 
 var _ llm.Generator = (*fakeGenerator)(nil)
+var _ llm.Embedder = fakeEmbedder{}
